@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Проектирование интеллектуальных систем управления БПЛА</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700&display=swap">
+<style>
+:root{--bg:#eef2ea;--card:#fbfcfa;--ink:#1b2a1f;--mut:#5a6b5f;--line:#cfd8cb;--ac:#2f7d4f;--am:#d98e04;--bl:#2a6fb0;--bad:#b3322a;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#111a14;--card:#19241d;--ink:#e4ece6;--mut:#9bb0a1;--line:#2b3b30;--ac:#4fb97b;--am:#f0b13a;--bl:#6aa9e6;--bad:#ef7d74}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#111a14;--card:#19241d;--ink:#e4ece6;--mut:#9bb0a1;--line:#2b3b30;--ac:#4fb97b;--am:#f0b13a;--bl:#6aa9e6;--bad:#ef7d74}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Manrope,system-ui,Arial,sans-serif}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--card);z-index:10}
+h1,h2,h3{line-height:1.25;margin:0 0 .5em}h1{font-size:clamp(1.7rem,4vw,2.4rem)}h2{font-size:1.5rem}h3{font-size:1.05rem}
+#st{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--card);border-bottom:1px solid var(--line);display:flex;gap:6px;overflow-x:auto;padding:8px 12px}
+#st a{flex:none;min-width:38px;text-align:center;padding:5px 10px;border-radius:999px;border:1px solid var(--line);color:var(--mut);text-decoration:none;font-weight:500}
+#st a.on{background:var(--ac);border-color:var(--ac);color:#fff}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--bl);outline-offset:2px}
+main{max-width:1000px;margin:0 auto;padding:22px 16px 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+label{display:block;font-size:.88rem;color:var(--mut);margin:8px 0 2px}
+input,select{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}input[type=range]{padding:0;accent-color:var(--ac)}
+button{font:inherit;padding:9px 16px;border-radius:6px;border:1px solid var(--ac);background:var(--ac);color:#fff;cursor:pointer}button.sec{background:none;color:var(--ac)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+canvas{width:100%;height:auto;background:var(--bg);border:1px solid var(--line);border-radius:6px;display:block}
+.k{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0}.k div{border:1px solid var(--line);border-radius:8px;padding:8px}.k b{display:block;font-size:1.25rem}.k span{font-size:.78rem;color:var(--mut)}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.9rem}th,td{padding:6px 9px;border-bottom:1px solid var(--line);text-align:left}
+.sch{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}.sch button{text-align:left;background:var(--card);color:var(--ink);border:1px solid var(--line)}.sch button:hover{border-color:var(--ac)}
+pre{overflow-x:auto;background:var(--bg);padding:10px;border-radius:6px;font-size:.82rem}
+.note{color:var(--mut);font-size:.88rem}p{max-width:75ch}
+</style>
+</head>
+<body>
+<div id="st"></div>
+<main id="m"></main>
+<script>
+const $=s=>document.querySelector(s),css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const fx=(x,d=2)=>Number(x).toLocaleString("ru-RU",{maximumFractionDigits:d,minimumFractionDigits:d});
+const rng=s=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const gs=r=>Math.sqrt(-2*Math.log(r()+1e-12))*Math.cos(2*Math.PI*r());
+const S=(id,l,a,b,st,v)=>`<label for="${id}">${l}: <b id="${id}v">${v}</b></label><input type="range" id="${id}" min="${a}" max="${b}" step="${st}" value="${v}">`;
+const g=id=>+$("#"+id).value,cx=(id,w,h)=>{const c=$("#"+id);c.width=w;c.height=h;return c.getContext("2d")};
+const kp=(a)=>`<div class="k">${a.map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join("")}</div>`;
+function plot(c,w,h,ser,xl,yl){const all=ser.flatMap(s=>s.d),xs=all.map(p=>p[0]),ys=all.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),m=40;
+c.clearRect(0,0,w,h);c.strokeStyle=css("--line");c.lineWidth=1;c.strokeRect(m,8,w-m-8,h-m-8);
+const X=x=>m+(x-x0)/(x1-x0||1)*(w-m-8),Y=y=>h-m-(y-y0)/(y1-y0||1)*(h-m-8);c.font="12px sans-serif";
+ser.forEach((s,i)=>{c.strokeStyle=s.c;c.fillStyle=s.c;c.lineWidth=s.w||2;c.beginPath();s.d.forEach((p,j)=>j?c.lineTo(X(p[0]),Y(p[1])):c.moveTo(X(p[0]),Y(p[1])));c.stroke();c.fillRect(m+8+i*118,14,10,3);c.fillText(s.l,m+22+i*118,20)});
+c.fillStyle=css("--mut");c.fillText(`${xl}: ${fx(x0,1)}…${fx(x1,1)}`,m,h-8);c.save();c.translate(12,h-m);c.rotate(-Math.PI/2);c.fillText(`${yl}: ${fx(y0,1)}…${fx(y1,1)}`,0,0);c.restore()}
+/* общая карта 40x40, 1 клетка = 5 м */
+const OB=[[8,6,6,8],[18,14,8,6],[10,26,10,5],[28,24,5,10],[26,6,6,5]];
+const occ=(x,y,m=0)=>OB.some(([a,b,w,h])=>x>=a-m&&x<a+w+m&&y>=b-m&&y<b+h+m);
+function astar(s,e){const N=40,k=(x,y)=>y*N+x,G=Array(N*N).fill(1e9),F={},O=[[0,s]];G[k(...s)]=0;
+while(O.length){O.sort((a,b)=>a[0]-b[0]);const[,[x,y]]=O.shift();if(x==e[0]&&y==e[1]){const p=[[x,y]];let c=k(x,y);while(F[c]!=null){c=F[c];p.push([c%N,c/N|0])}return p.reverse()}
+for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){if(!dx&&!dy)continue;const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=N||ny>=N||occ(nx,ny,1))continue;const ng=G[k(x,y)]+Math.hypot(dx,dy);if(ng<G[k(nx,ny)]){G[k(nx,ny)]=ng;F[k(nx,ny)]=k(x,y);O.push([ng+Math.hypot(nx-e[0],ny-e[1]),[nx,ny]])}}}return null}
+function base(c){c.clearRect(0,0,400,400);c.fillStyle=css("--bg");c.fillRect(0,0,400,400);c.fillStyle=css("--mut");OB.forEach(([a,b,w,h])=>c.fillRect(a*10,b*10,w*10,h*10))}
+const route=(c,p,col)=>{c.strokeStyle=col;c.lineWidth=2.5;c.beginPath();p.forEach((q,i)=>i?c.lineTo(q[0]*10+5,q[1]*10+5):c.moveTo(q[0]*10+5,q[1]*10+5));c.stroke()};
+const len=p=>p.reduce((s,q,i)=>i?s+Math.hypot(q[0]-p[i-1][0],q[1]-p[i-1][1]):0,0)*5;
+const mf=(x,[a,b,c,d])=>Math.max(0,Math.min((x-a)/(b-a||1e-9),1,(d-x)/(d-c||1e-9)));
+/* Калман (положение+скорость) */
+function kf(z,r,q){let p=z[0],v=0,P=[[r,0],[0,1]],o=[];for(const m of z){p+=v;const a=P[0][0]+2*P[0][1]+P[1][1]+q/4,b=P[0][1]+P[1][1]+q/2,d=P[1][1]+q,K0=a/(a+r),K1=b/(a+r),y=m-p;p+=K0*y;v+=K1*y;P=[[(1-K0)*a,(1-K0)*b],[(1-K0)*b,d-K1*b]];o.push(p)}return o}
+/* WGS84 -> ENU */
+const A_=6378137,E2=0.00669437999014;
+function ecef(la,lo,h){const f=la*Math.PI/180,l=lo*Math.PI/180,s=Math.sin(f),N=A_/Math.sqrt(1-E2*s*s);return[(N+h)*Math.cos(f)*Math.cos(l),(N+h)*Math.cos(f)*Math.sin(l),(N*(1-E2)+h)*s]}
+function enu(o,p){const a=ecef(...o),b=ecef(...p),d=b.map((v,i)=>v-a[i]),f=o[0]*Math.PI/180,l=o[1]*Math.PI/180;
+return[-Math.sin(l)*d[0]+Math.cos(l)*d[1],-Math.sin(f)*Math.cos(l)*d[0]-Math.sin(f)*Math.sin(l)*d[1]+Math.cos(f)*d[2],Math.cos(f)*Math.cos(l)*d[0]+Math.cos(f)*Math.sin(l)*d[1]+Math.sin(f)*d[2]]}
+
+const PG=[];const P=(id,t,html,run)=>PG.push({id,t,html,run});
+
+P("home","Главная",`<h1>Проектирование интеллектуальных систем управления БПЛА</h1>
+<p>Система из семи этапов: от подготовки данных с камеры, карты и GPS до принятия решения по NDVI. Каждый этап — отдельная страница с теорией и работающим расчётом. Кнопка внизу страницы ведёт к следующему этапу.</p>
+<div class="card"><h3>Этапы системы</h3><div class="sch">
+<button onclick="go('s1')"><b>1.</b> Подготовка данных и ПО</button><button onclick="go('s2')"><b>2.</b> Генерация траектории</button><button onclick="go('s3')"><b>3.</b> Управление полётом</button><button onclick="go('s4')"><b>4.</b> Обнаружение объектов</button><button onclick="go('s5')"><b>5.</b> Создание карты</button><button onclick="go('s6')"><b>6.</b> Изменение координат</button><button onclick="go('s7')"><b>7.</b> Принятие решений (NDVI)</button><button onclick="go('res')"><b>Итоги:</b> прогноз, обучение, карта</button></div></div>
+<div class="card"><h3>Входные данные и датасеты</h3><div class="tw"><table><tr><th>Источник</th><th>Что даёт</th><th>Особенности применения</th></tr>
+<tr><td>Поток с камеры</td><td>Кадры RGB и мультиспектральные (NIR, Red)</td><td>Нужны калибровка, фильтрация шума, нормализация. Для обучения детектора подходят аэродатасеты вроде VisDrone.</td></tr>
+<tr><td>Карта, положение, цель</td><td>Стартовая точка, цель, препятствия</td><td>Хранятся в сетке или ГИС; задают область планирования пути.</td></tr>
+<tr><td>Данные GPS</td><td>Широта, долгота, высота</td><td>Шум метры; фильтруются (Калман) и переводятся в локальную систему.</td></tr></table></div>
+<p class="note">В приложении данные генерируются синтетически с фиксированным seed — расчёты воспроизводимы.</p></div>
+<div class="card"><h3>Методы ИИ в проекте</h3><div class="tw"><table><tr><th>Класс</th><th>Алгоритм</th><th>Задача</th><th>Где в приложении</th></tr>
+<tr><td>Машинное обучение</td><td>Линейная регрессия</td><td>Прогноз NDVI</td><td>Итоги (реализовано)</td></tr>
+<tr><td>Глубокое обучение</td><td>CNN–LSTM</td><td>Временные ряды, прогноз процессов</td><td>Только описание: в браузере не обучается</td></tr>
+<tr><td>Деревья решений</td><td>Дерево глубины 1 (Gini)</td><td>Классификация стресса по NDVI</td><td>Этап 7 (реализовано)</td></tr>
+<tr><td>Нечёткая логика</td><td>Система Мамдани</td><td>Приоритет съёмки</td><td>Итоги (реализовано)</td></tr>
+<tr><td>Гибрид AI + EKF</td><td>Фильтр Калмана</td><td>Устойчивость оценки</td><td>Этап 1 (линейный Калман вместо EKF)</td></tr></table></div></div>
+<div class="row"><button onclick="go('s1')">Начать: этап 1 →</button></div>`);
+
+P("s1","Подготовка данных",`<h2>Этап 1. Подготовка данных и программное обеспечение</h2>
+<p>Задачи: сбор данных с камер и датчиков, удаление шума, нормализация, коррекция GPS. Ниже GPS-трек дрона (круг 100 м) с шумом фильтруется скользящим средним и фильтром Калмана (положение + скорость).</p>
+<div class="grid"><div class="card">${S("sg","Шум GPS σ, м",1,15,1,6)}${S("w","Окно скользящего среднего",1,15,1,7)}${S("q","Шум процесса Калмана q",0.001,1,0.001,0.02)}<div id="o1"></div></div>
+<div class="card"><canvas id="c1"></canvas></div></div>
+<p class="note">Для изображений на этом этапе применяют OpenCV: размытие по Гауссу, выравнивание гистограммы, масштабирование пикселей в [0, 1].</p>`,()=>{
+const sg=g("sg"),w=g("w"),q=g("q"),n=120,r=rng(7),tx=[],ty=[],zx=[],zy=[];
+for(let t=0;t<n;t++){const a=t/19;tx.push(100*Math.cos(a));ty.push(100*Math.sin(a));zx.push(tx[t]+sg*gs(r));zy.push(ty[t]+sg*gs(r))}
+const ma=z=>z.map((_,i)=>{let s=0,c=0;for(let j=Math.max(0,i-w+1);j<=i;j++){s+=z[j];c++}return s/c});
+const rm=(ax,ay)=>Math.sqrt(ax.reduce((s,v,i)=>s+(v-tx[i])**2+(ay[i]-ty[i])**2,0)/n);
+const mx=ma(zx),my=ma(zy),kx=kf(zx,sg*sg,q),ky=kf(zy,sg*sg,q),d=a=>a.map((v,i)=>[i,v]);
+plot(cx("c1",600,380),600,380,[{d:d(tx),c:css("--mut"),l:"Истина"},{d:d(zx),c:css("--am"),l:"GPS (шум)",w:1},{d:d(mx),c:css("--bl"),l:"Скольз. среднее"},{d:d(kx),c:css("--ac"),l:"Калман"}],"Время, отсчёты","Координата x, м");
+const mn=Math.min(...kx),mxv=Math.max(...kx);
+$("#o1").innerHTML=kp([[fx(rm(zx,zy),1)+" м","RMSE сырого GPS"],[fx(rm(mx,my),1)+" м","RMSE ск. среднее"],[fx(rm(kx,ky),1)+" м","RMSE Калман"]])+`<p class="note">Нормализация x: [${fx(mn,1)}; ${fx(mxv,1)}] м → [0; 1]. Пример: x=0 → ${fx((0-mn)/(mxv-mn),3)}.</p>`});
+
+P("s2","Траектория",`<h2>Этап 2. Генерация траектории</h2>
+<p>Круговая и «восьмёрка» задаются формулами. Произвольная траектория строится алгоритмом A* на сетке 40×40 (1 клетка = 5 м) с обходом препятствий и запасом в 1 клетку.</p>
+<div class="grid"><div class="card"><label for="md">Тип траектории</label><select id="md"><option value="c">Круговая</option><option value="e">Восьмёрка</option><option value="a" selected>Произвольная (A*)</option></select><div id="o2"></div>
+<p class="note">Круг и восьмёрка не учитывают препятствия, поэтому дают столкновения. A* их избегает.</p></div><div class="card"><canvas id="c2"></canvas></div></div>`,()=>{
+const m=$("#md").value,c=cx("c2",400,400);let p;
+if(m=="c")p=Array.from({length:200},(_,i)=>{const a=i/199*2*Math.PI;return[20+14*Math.cos(a),20+14*Math.sin(a)]});
+else if(m=="e")p=Array.from({length:200},(_,i)=>{const a=i/199*2*Math.PI;return[20+15*Math.sin(a),20+8*Math.sin(2*a)]});
+else p=astar([2,2],[37,37]);
+base(c);route(c,p,css("--ac"));c.fillStyle=css("--am");c.fillRect(15,15,12,12);c.fillStyle=css("--bad");c.fillRect(370,370,12,12);
+const col=p.filter(q=>occ(Math.floor(q[0]),Math.floor(q[1]))).length;
+$("#o2").innerHTML=kp([[fx(len(p),0)+" м","длина маршрута"],[col,"точек в препятствиях"],[p.length,"точек маршрута"]])+`<p class="note">Серое — препятствия; жёлтый квадрат — старт, красный — цель (для A*).</p>`});
+
+P("s3","Управление полётом",`<h2>Этап 3. Управление полётом</h2>
+<p>ПИД-регулятор ведёт дрон (материальная точка с ограничением ускорения 6 м/с² и сопротивлением) за целью, движущейся по кругу радиусом 15 м. Подберите Kp, Ki, Kd и смотрите ошибку слежения. Алгоритм PPO (обучение с подкреплением) здесь только описан.</p>
+<div class="grid"><div class="card">${S("kp","Kp",0.5,10,0.1,4)}${S("ki","Ki",0,2,0.05,0.1)}${S("kd","Kd",0,8,0.1,3)}<div id="o3"></div></div>
+<div class="card"><canvas id="c3"></canvas></div></div><div class="card"><canvas id="c3b"></canvas></div>`,()=>{
+const Kp=g("kp"),Ki=g("ki"),Kd=g("kd"),dt=.05;let p=[20,20],v=[0,0],I=[0,0],pe=[15,0];const tg=[],dr=[],er=[];
+for(let i=0;i<600;i++){const t=i*dt,T=[20+15*Math.cos(.3*t),20+15*Math.sin(.3*t)];let e2=0;
+for(let a=0;a<2;a++){const e=T[a]-p[a];I[a]+=e*dt;const d=(e-pe[a])/dt;pe[a]=e;const u=Math.max(-6,Math.min(6,Kp*e+Ki*I[a]+Kd*d));v[a]=(v[a]+u*dt)*.99;p[a]+=v[a]*dt;e2+=e*e}
+tg.push(T.slice());dr.push(p.slice());er.push([t,Math.sqrt(e2)])}
+plot(cx("c3",400,320),400,320,[{d:tg,c:css("--mut"),l:"Цель"},{d:dr,c:css("--ac"),l:"Дрон"}],"x, м","y, м");
+plot(cx("c3b",900,240),900,240,[{d:er,c:css("--bad"),l:"Ошибка"}],"Время, с","Ошибка слежения, м");
+const st=er.filter(e=>e[0]>5).map(e=>e[1]);$("#o3").innerHTML=kp([[fx(st.reduce((a,b)=>a+b,0)/st.length),"средняя ошибка, м (t>5 с)"],[fx(Math.max(...st)),"максимум, м"]])});
+
+P("s4","Обнаружение объектов",`<h2>Этап 4. Обнаружение объектов</h2>
+<p>На синтетическом кадре (0,5 м/пиксель) есть три объекта (яркие) и препятствие (тёмное). Простой детектор: отклонение от медианы фона, порог, связные компоненты, рамки и координаты. Это учебная замена YOLOv8, которая в браузере не запускается.</p>
+<div class="grid"><div class="card">${S("th","Порог отклонения",0.1,0.5,0.01,0.25)}${S("sd","Seed сцены",1,20,1,3)}<div id="o4"></div></div><div class="card"><canvas id="c4"></canvas></div></div>
+<div class="card"><h3>Как это делается с YOLOv8</h3><pre>from ultralytics import YOLO
+model = YOLO("yolov8n.pt")            # предобученные веса
+res = model(frame, conf=0.4)          # кадр с камеры БПЛА
+for b in res[0].boxes: print(b.xyxy, b.conf, b.cls)</pre></div>`,()=>{
+const Wd=100,Ht=60,r=rng(g("sd")),im=new Float32Array(Wd*Ht),tr=[];
+for(let y=0;y<Ht;y++)for(let x=0;x<Wd;x++)im[y*Wd+x]=.4+.08*Math.sin(x/9)*Math.cos(y/7)+.025*gs(r);
+const put=(x,y,w,h,v)=>{for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)im[j*Wd+i]=v+.02*gs(r)};
+for(let k=0;k<3;k++)put(8+Math.floor(r()*80),4+Math.floor(r()*48),6,4,.9);put(40+Math.floor(r()*40),20,4,4,.05);
+const md=[...im].sort((a,b)=>a-b)[im.length>>1],th=g("th"),mk=im.map(v=>Math.abs(v-md)>th?1:0),seen=new Uint8Array(im.length),bx=[];
+for(let i=0;i<im.length;i++)if(mk[i]&&!seen[i]){const st=[i],pts=[];seen[i]=1;while(st.length){const q=st.pop();pts.push(q);const x=q%Wd,y=q/Wd|0;[[1,0],[-1,0],[0,1],[0,-1]].forEach(([a,b])=>{const nx=x+a,ny=y+b;if(nx>=0&&ny>=0&&nx<Wd&&ny<Ht&&mk[ny*Wd+nx]&&!seen[ny*Wd+nx]){seen[ny*Wd+nx]=1;st.push(ny*Wd+nx)}})}
+if(pts.length>=8){const xs=pts.map(q=>q%Wd),ys=pts.map(q=>q/Wd|0),mv=pts.reduce((s,q)=>s+im[q],0)/pts.length;bx.push({x0:Math.min(...xs),x1:Math.max(...xs),y0:Math.min(...ys),y1:Math.max(...ys),cx:xs.reduce((a,b)=>a+b)/xs.length,cy:ys.reduce((a,b)=>a+b)/ys.length,o:mv>md,cf:Math.min(.99,.5+Math.abs(mv-md))})}}
+const c=cx("c4",600,360),s=6;const id=c.createImageData(600,360);
+for(let y=0;y<360;y++)for(let x=0;x<600;x++){const v=Math.max(0,Math.min(1,im[(y/s|0)*Wd+(x/s|0)]))*255,o=(y*600+x)*4;id.data[o]=v*.7;id.data[o+1]=v;id.data[o+2]=v*.6;id.data[o+3]=255}c.putImageData(id,0,0);
+c.lineWidth=2;c.font="13px sans-serif";bx.forEach(b=>{c.strokeStyle=b.o?"#f0b13a":"#ef5d54";c.strokeRect(b.x0*s-2,b.y0*s-2,(b.x1-b.x0+1)*s+4,(b.y1-b.y0+1)*s+4);c.fillStyle=c.strokeStyle;c.fillText((b.o?"объект ":"препятствие ")+fx(b.cf),b.x0*s,b.y0*s-5)});
+$("#o4").innerHTML=kp([[bx.filter(b=>b.o).length+" из 3","объектов найдено"],[bx.filter(b=>!b.o).length+" из 1","препятствий найдено"]])+`<div class="tw"><table><tr><th>Класс</th><th>Центр (x; y), м</th><th>Уверенность</th></tr>${bx.map(b=>`<tr><td>${b.o?"объект":"препятствие"}</td><td>${fx(b.cx*.5,1)}; ${fx(b.cy*.5,1)}</td><td>${fx(b.cf)}</td></tr>`).join("")}</table></div>`});
+
+P("s5","Создание карты",`<h2>Этап 5. Создание карты</h2>
+<p>Дрон облетает область «змейкой» и на каждом шаге бросает 16 лучей дальностью 12 клеток. Клетки вдоль луча становятся свободными, клетка попадания — занятой (лог-шансы). Это картирование с известной позой; полный SLAM дополнительно уточняет саму позу.</p>
+<div class="grid"><div class="card"><div class="row"><button id="b5">Сканировать</button></div><div id="o5"></div><p class="note">Светлое — свободно, тёмное — занято, серое — неизвестно, зелёная линия — путь дрона.</p></div><div class="card"><canvas id="c5"></canvas></div></div>`,()=>{
+if(window.__t5)return;$("#b5").onclick=()=>{cancelAnimationFrame(window.__a5);const L=new Float32Array(1600),poses=[];
+for(let y=3,d=1;y<40;y+=6,d=-d)for(let i=0;i<36;i++){const x=d>0?2+i:37-i;if(!occ(x,y))poses.push([x,y])}
+let k=0;const c=cx("c5",400,400);
+const draw=()=>{c.clearRect(0,0,400,400);for(let i=0;i<1600;i++){const x=i%40,y=i/40|0;c.fillStyle=L[i]>.5?css("--ink"):L[i]<-.2?css("--card"):css("--line");c.fillRect(x*10,y*10,10,10)}route(c,poses.slice(0,k),css("--ac"))};
+const step=()=>{for(let s=0;s<6&&k<poses.length;s++,k++){const[px,py]=poses[k];for(let a=0;a<16;a++){const an=a*Math.PI/8;for(let d=.5;d<=12;d+=.5){const X=Math.floor(px+.5+Math.cos(an)*d),Y=Math.floor(py+.5+Math.sin(an)*d);if(X<0||Y<0||X>39||Y>39)break;const i=Y*40+X;if(occ(X,Y)){L[i]=Math.min(4,L[i]+.9);break}L[i]=Math.max(-4,L[i]-.4)}}}
+draw();let kn=0,ok=0,ti=0,mi=0,un=0;for(let i=0;i<1600;i++){const o=L[i]>.5,t=occ(i%40,i/40|0);if(L[i]>.5||L[i]<-.2)kn++;if(o&&t)ok++;if(o||t)un++;if(t)ti++}
+$("#o5").innerHTML=kp([[fx(kn/16,0)+" %","изучено клеток"],[fx(un?ok/un*100:0,0)+" %","IoU занятых клеток"],[k+"/"+poses.length,"позиций дрона"]]);if(k<poses.length)window.__a5=requestAnimationFrame(step)};step()};window.__t5=1;
+const c=cx("c5",400,400);c.fillStyle=css("--line");c.fillRect(0,0,400,400)});
+
+P("s6","Изменение координат",`<h2>Этап 6. Изменение координат</h2>
+<p>GPS-координаты (WGS84: широта, долгота, высота) переводятся в локальную систему ENU: сначала в ECEF, затем поворотом в систему «восток–север–вверх» относительно точки старта.</p>
+<div class="grid"><div class="card"><label>Старт: широта, долгота, высота</label><div class="row"><input id="la" type="number" step="0.0001" value="51.1694"><input id="lo" type="number" step="0.0001" value="71.4491"><input id="hh" type="number" value="347"></div><p class="note">По умолчанию район Астаны. Менять можно любое значение.</p><div id="o6"></div></div>
+<div class="card"><h3>Формулы</h3><pre>N = a / √(1 − e²·sin²φ)
+X = (N+h)·cosφ·cosλ
+Y = (N+h)·cosφ·sinλ
+Z = (N(1−e²)+h)·sinφ
+E = −sinλ·ΔX + cosλ·ΔY
+N' = −sinφcosλ·ΔX − sinφsinλ·ΔY + cosφ·ΔZ
+U = cosφcosλ·ΔX + cosφsinλ·ΔY + sinφ·ΔZ</pre></div></div>`,()=>{
+const o=[+$("#la").value,+$("#lo").value,+$("#hh").value];
+if(isNaN(o[0])||isNaN(o[1])||Math.abs(o[0])>90||Math.abs(o[1])>180){$("#o6").innerHTML='<p style="color:var(--bad)">Широта: от −90 до 90, долгота: от −180 до 180.</p>';return}
+const pts=[[.001,0,5],[0,.001,10],[.002,.002,20],[-.001,.0015,30],[.003,-.002,15]];
+$("#o6").innerHTML=`<div class="tw"><table><tr><th>Точка</th><th>E, м</th><th>N, м</th><th>U, м</th><th>Дальность, м</th><th>Азимут, °</th><th>Δ к плоской, см</th></tr>${pts.map((d,i)=>{const p=[o[0]+d[0],o[1]+d[1],o[2]+d[2]],e=enu(o,p),fe=d[1]*111320*Math.cos(o[0]*Math.PI/180),fn=d[0]*110574;
+return`<tr><td>${i+1}</td><td>${fx(e[0])}</td><td>${fx(e[1])}</td><td>${fx(e[2])}</td><td>${fx(Math.hypot(...e))}</td><td>${fx((Math.atan2(e[0],e[1])*180/Math.PI+360)%360,1)}</td><td>${fx(Math.hypot(e[0]-fe,e[1]-fn)*100,0)}</td></tr>`}).join("")}</table></div>`});
+
+P("s7","Принятие решений",`<h2>Этап 7. Принятие решений: NDVI и фитостресс</h2>
+<p>NDVI = (NIR − Red) / (NIR + Red). Если доля пикселей с NDVI ниже порога выше 10 %, система решает снимать участок. Порог можно задать вручную или обучить: дерево решений глубины 1 минимизирует Gini на размеченных пикселях.</p>
+<div class="grid"><div class="card">${S("t7","Ручной порог NDVI",0.2,0.8,0.01,0.6)}${S("n7","Шум сенсора",0.005,0.08,0.005,0.02)}<div id="o7"></div></div><div class="card"><canvas id="c7"></canvas><p class="note">Цвет — NDVI (коричневый→зелёный). Красная рамка — пиксели ниже порога.</p></div></div>`,()=>{
+const W=60,H=40,r=rng(11),nz=g("n7"),th=g("t7"),nd=[],lb=[];
+for(let y=0;y<H;y++)for(let x=0;x<W;x++){const s=((x-15)/9)**2+((y-14)/6)**2<1||((x-44)/7)**2+((y-28)/8)**2<1,nir=(s?.38:.55)+nz*gs(r),red=(s?.17:.07)+nz*gs(r)/2;nd.push((nir-red)/(nir+red));lb.push(s?1:0)}
+const c=cx("c7",600,400),sc=10,rm=v=>{const t=Math.max(0,Math.min(1,(v-.2)/.6));return`rgb(${Math.round(150-110*t)},${Math.round(90+110*t)},${Math.round(40+10*t)})`};
+nd.forEach((v,i)=>{const x=i%W,y=i/W|0;c.fillStyle=rm(v);c.fillRect(x*sc,y*sc,sc,sc);if(v<th){c.strokeStyle="rgba(220,50,40,.7)";c.strokeRect(x*sc+1,y*sc+1,sc-2,sc-2)}});
+const idx=nd.map((v,i)=>i).sort((a,b)=>nd[a]-nd[b]),tot=lb.reduce((a,b)=>a+b,0);let best={g:9,t:0},c1=0;
+const gini=(a,b)=>a+b?1-(a/(a+b))**2-(b/(a+b))**2:0;
+for(let k=0;k<idx.length-1;k++){c1+=lb[idx[k]];const nl=k+1,nr=idx.length-nl,gg=(nl*gini(c1,nl-c1)+nr*gini(tot-c1,nr-(tot-c1)))/idx.length;if(gg<best.g)best={g:gg,t:(nd[idx[k]]+nd[idx[k+1]])/2}}
+const acc=t=>nd.filter((v,i)=>(v<t?1:0)==lb[i]).length/nd.length*100,fr=t=>nd.filter(v=>v<t).length/nd.length*100,d=fr(th)>=10;
+$("#o7").innerHTML=kp([[fx(best.t,3),"обученный порог"],[fx(acc(best.t),1)+" %","точность дерева"],[fx(acc(th),1)+" %","точность ручного порога"],[fx(fr(th),1)+" %","доля стресса"]])+`<p><b>Решение: ${d?"снимать — есть признаки стресса":"не снимать — NDVI в норме"}</b></p><p class="note">Истинная доля стресса: ${fx(tot/nd.length*100,1)} %.</p>`});
+
+P("res","Итоги",`<h2>Результаты</h2>
+<div class="card"><h3>Прогнозирование: линейная регрессия NDVI</h3><p>По первым 8 неделям строится МНК-прямая, прогноз на недели 9–12.</p><div class="grid"><canvas id="c8"></canvas><div id="o8"></div></div></div>
+<div class="card"><h3>Нечёткая система Мамдани: приоритет съёмки</h3><div class="grid"><div>${S("fn","NDVI",0.2,0.9,0.01,0.55)}${S("fs","Доля стресса, %",0,60,1,20)}</div><div id="o9"></div></div><p class="note">5 правил: NDVI низкий ИЛИ доля большая → приоритет высокий; NDVI средний И доля средняя → средний; NDVI высокий И доля малая → низкий; NDVI средний И доля малая → низкий; NDVI высокий И доля средняя → средний.</p></div>
+<div class="card"><h3>Завершённая карта и маршрут</h3><div class="grid"><canvas id="c9"></canvas><div id="o10"></div></div></div>`,()=>{
+const r=rng(5),y=Array.from({length:12},(_,i)=>.74-.014*i+.01*gs(r)),n=8;const xm=3.5,ym=y.slice(0,n).reduce((a,b)=>a+b)/n;
+let sxy=0,sxx=0;for(let i=0;i<n;i++){sxy+=(i-xm)*(y[i]-ym);sxx+=(i-xm)**2}const b=sxy/sxx,a=ym-b*xm,fit=i=>a+b*i;
+const rmse=Math.sqrt(y.slice(8).reduce((s,v,i)=>s+(v-fit(i+8))**2,0)/4),wk=(.6-a)/b+1;
+plot(cx("c8",420,300),420,300,[{d:y.map((v,i)=>[i+1,v]),c:css("--bl"),l:"Факт"},{d:y.map((_,i)=>[i+1,fit(i)]),c:css("--ac"),l:"Регрессия"}],"Неделя","NDVI");
+$("#o8").innerHTML=kp([[`${fx(a,3)} ${b<0?"−":"+"} ${fx(Math.abs(b),4)}·t`,"модель NDVI(t)"],[fx(rmse,3),"RMSE прогноза (нед. 9–12)"],[b<0?"≈ неделя "+fx(wk,1):"—","NDVI < 0,6"]]);
+const nv=g("fn"),sh=g("fs"),nl=mf(nv,[0,0,.35,.55]),nm=mf(nv,[.4,.55,.7,.7]),nh=mf(nv,[.55,.75,1,1]),sm=mf(sh,[0,0,5,15]),sd=mf(sh,[5,15,15,30]),sl=mf(sh,[15,30,100,100]);
+const hi=Math.max(nl,sl),md=Math.max(Math.min(nm,sd),Math.min(nh,sd)),lo=Math.max(Math.min(nh,sm),Math.min(nm,sm));let nu=0,de=0;
+for(let z=0;z<=100;z++){const u=Math.max(Math.min(lo,mf(z,[0,0,20,40])),Math.min(md,mf(z,[30,50,50,70])),Math.min(hi,mf(z,[60,80,100,100])));nu+=u*z;de+=u}
+const pr=de?nu/de:0;$("#o9").innerHTML=kp([[fx(pr,0)+" / 100","приоритет (центроид)"],[fx(hi)+" / "+fx(md)+" / "+fx(lo),"высокий / средний / низкий"]])+`<p><b>${pr>65?"Снимать немедленно":pr>35?"Снять в плановом порядке":"Съёмка не требуется"}</b></p>`;
+const c=cx("c9",400,400),p=astar([2,2],[37,37]);base(c);route(c,p,css("--ac"));[[12,18],[30,14],[34,32]].forEach(([x,yy])=>{c.fillStyle=css("--am");c.beginPath();c.arc(x*10+5,yy*10+5,7,0,7);c.fill()});c.fillStyle=css("--bad");c.fillRect(p[p.length-1][0]*10,p[p.length-1][1]*10,10,10);
+$("#o10").innerHTML=kp([[fx(len(p),0)+" м","длина маршрута A*"],["3","объекта на карте"]])+`<p class="note">Серое — препятствия, жёлтые точки — найденные объекты (этап 4), красный — финиш.</p>`});
+
+/* маршрутизация */
+const st=$("#st");st.innerHTML=PG.map((p,i)=>`<a href="#${p.id}" title="${p.t}">${i==0?"Старт":p.id=="res"?"Итоги":i}</a>`).join("");
+function go(id){location.hash=id}
+function render(){let id=location.hash.slice(1),i=PG.findIndex(p=>p.id==id);if(i<0)i=0;const p=PG[i];window.__t5=0;cancelAnimationFrame(window.__a5);
+$("#m").innerHTML=p.html+(i&&i<PG.length-1?`<div class="row"><button class="sec" onclick="go('${PG[i-1].id}')">← Назад</button><button onclick="go('${PG[i+1].id}')">Далее: ${PG[i+1].t} →</button></div>`:i?`<div class="row"><button class="sec" onclick="go('${PG[i-1].id}')">← Назад</button><button onclick="go('home')">В начало</button></div>`:"");
+st.querySelectorAll("a").forEach((a,j)=>a.classList.toggle("on",j==i));window.scrollTo(0,0);
+if(p.run){$("#m").querySelectorAll("input,select").forEach(e=>e.oninput=()=>{const b=$("#"+e.id+"v");if(b)b.textContent=e.value;p.run()});p.run()}}
+addEventListener("hashchange",render);matchMedia("(prefers-color-scheme: dark)").addEventListener("change",render);render();
+</script>
+</body>
+</html>
